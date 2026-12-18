@@ -21,7 +21,13 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
   const T=localStorage.aiosT,R=localStorage.aiosR;
   /* La clé reste dans l'adresse (?r=&t=) : « Sur l'écran d'accueil » la garde, même si l'app change d'onglet (#taches...). */
   if(T&&R&&(Q.get("t")!==T||location.hash.includes("t=")))history.replaceState(null,"",location.pathname+"?r="+encodeURIComponent(R)+"&t="+encodeURIComponent(T));
-  if(!T||!R)return msg("Sur le PC, ouvre AI OS > Téléphone, puis scanne le QR code « App iPhone » avec l'appareil photo.");
+  if(!T||!R){msg("Colle ici le lien de l'app (bouton « Copier le lien » dans AI OS > Téléphone sur le PC) :");
+    const f=document.createElement("div");f.innerHTML='<textarea id="lk" rows="4" style="width:100%;box-sizing:border-box;margin:10px 0;background:#08121A;color:#D6E6EE;border:1px solid #2A6A7A;border-radius:8px;padding:10px;font:14px -apple-system,sans-serif" placeholder="https://matissebrevet-ui.github.io/aios-app/…"></textarea><button id="ok" style="width:100%;padding:12px;border-radius:10px;border:1px solid #5BE3FF;background:transparent;color:#5BE3FF;font:600 15px -apple-system,sans-serif">Valider</button>';
+    document.getElementById("m").after(f);
+    document.getElementById("ok").onclick=()=>{const v=document.getElementById("lk").value.trim(),i=v.search(/[?#]/),X=new URLSearchParams(i<0?"":v.slice(i+1).replace("#","&"));
+      if(X.get("t")&&X.get("r")){localStorage.aiosT=X.get("t");localStorage.aiosR=X.get("r");location.replace(location.pathname+"?r="+encodeURIComponent(X.get("r"))+"&t="+encodeURIComponent(X.get("t")))}
+      else msg("Ce lien ne contient pas la clé : recopie-le depuis AI OS > Téléphone > Copier le lien.")};
+    return}
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
   let html=null;
   try{const r=await fetch("https://api.github.com/repos/"+R+"/contents/app/index.html",{cache:"no-store",headers:{Authorization:"Bearer "+T,Accept:"application/vnd.github.raw+json","X-GitHub-Api-Version":"2022-11-28"}});
