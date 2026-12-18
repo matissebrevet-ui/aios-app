@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AI OS</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AI OS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#03060B"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+html,body{margin:0;min-height:100%;background:#03060B;color:#D6E6EE;font:15px/1.5 -apple-system,system-ui,sans-serif}
+.c{min-height:100vh;display:grid;place-items:center;padding:28px;box-sizing:border-box;text-align:center}
+.c div{max-width:420px}h1{font-size:15px;letter-spacing:.5em;color:#5BE3FF;font-weight:600}
+p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid #5BE3FF;box-shadow:0 0 18px #5BE3FF;margin:0 auto 18px;animation:p 1.6s ease-in-out infinite}
+@keyframes p{50%{opacity:.4}}
+</style></head><body><div class="c"><div><div class="ring"></div><h1>AI OS</h1><p id="m">Chargement…</p></div></div>
+<script>
+/* AI OS pour iPhone : charge l'interface et les données publiées par tes PC dans ton dépôt GitHub privé.
+   Le jeton reste sur ce téléphone (il n'est envoyé qu'à api.github.com). */
+(async()=>{
+  const P=new URLSearchParams(location.hash.slice(1)),msg=t=>document.getElementById("m").textContent=t;
+  if(P.get("t")&&P.get("r")){localStorage.aiosT=P.get("t");localStorage.aiosR=P.get("r")}
+  const T=localStorage.aiosT,R=localStorage.aiosR;
+  if(!T||!R)return msg("Sur le PC, ouvre AI OS > Téléphone, puis scanne le QR code « App iPhone » avec l'appareil photo.");
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+  let html=null;
+  try{const r=await fetch((localStorage.aiosAPI||"https://api.github.com")+"/repos/"+R+"/contents/app/index.html",{cache:"no-store",headers:{Authorization:"Bearer "+T,Accept:"application/vnd.github.raw+json","X-GitHub-Api-Version":"2022-11-28"}});
+    if(r.status===401||r.status===403)return msg("Le jeton GitHub est refusé ou expiré. Sur le PC : AI OS > Téléphone > Changer le jeton, puis rescanne le QR code.");
+    if(r.ok){html=await r.text();try{localStorage.aiosHTML=html}catch(_){}}}catch(_){}
+  html=html||localStorage.aiosHTML;
+  if(!html)return msg("Pas encore de données : allume un PC avec AI OS ouvert (première publication en 1 minute), puis rouvre l'app.");
+  const API=localStorage.aiosAPI||"https://api.github.com";
+  const shim=document.getElementById("shim").textContent.replace("__CFG__",()=>JSON.stringify({t:T,r:R,api:API}));
+  html=html.replace(/<link rel="manifest"[^>]*>/,"").replace('href="/icone.png"','href="apple-touch-icon.png"')
+           .replace("<head>",()=>'<head><script>'+shim+'<\/script>');
+  document.open();document.write(html);document.close();
+})();
+</script>
+<script type="text/plain" id="shim">
+(()=>{const CFG=__CFG__;window.AIOS_IPHONE=true;
+const _f=window.fetch.bind(window),ls=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage[k]||"null");localStorage[k]=JSON.stringify(v)}catch(_){return null}};
+const gh=(p,o={})=>_f(CFG.api+"/repos/"+CFG.r+"/"+p,{cache:"no-store",...o,headers:{Authorization:"Bearer "+CFG.t,Accept:"application/vnd.github.raw+json","X-GitHub-Api-Version":"2022-11-28",...(o.headers||{})}});
+let E=ls("aiosEtat"),ET=0,OFF=false;const B={};
+async function etat(force){if(E&&!force&&Date.now()-ET<30000)return E;
+  try{const r=await gh("contents/etat.json");if(r.ok){E=await r.json();ET=Date.now();OFF=false;ls("aiosEtat",E)}else OFF=true}catch(_){OFF=true}
+  banner();return E||{tiles:[],pages:{}}}
+async function bundle(id){const e=await etat(),sha=(e.bundles||{})[id];if(B[id]&&B[id].sha===sha)return B[id].data;
+  try{const r=await gh("contents/vues/"+id+".json");if(r.ok){const data=await r.json();B[id]={sha,data};return data}}catch(_){}
+  return B[id]?B[id].data:{}}
+const pcOn=()=>E&&E.time&&Date.now()/1000-E.time<15*60;
+const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{"Content-Type":"application/json"}});
+async function queue(item){const name="inbox/"+Date.now()+"-"+Math.random().toString(36).slice(2,8)+".json";
+  const content=btoa(unescape(encodeURIComponent(JSON.stringify({...item,at:new Date().toISOString()}))));
+  for(let i=0;i<4;i++){try{const r=await gh("contents/"+name,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"iPhone",content,branch:"inbox"})});if(r.ok)return true;if(r.status!==409)break}catch(_){}await new Promise(z=>setTimeout(z,800))}
+  const p=ls("aiosPending")||[];p.push({name,content});ls("aiosPending",p);return false}
+async function flush(){const p=ls("aiosPending")||[];if(!p.length)return;const left=[];
+  for(const x of p){try{const r=await gh("contents/"+x.name,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"iPhone",content:x.content,branch:"inbox"})});if(!r.ok&&r.status!==422)left.push(x)}catch(_){left.push(x)}}
+  ls("aiosPending",left)}
+window.fetch=async(u,o={})=>{if(typeof u!=="string"||!u.startsWith("/"))return _f(u,o);
+  const p=u.split("?")[0],m=(o.method||"GET").toUpperCase();
+  if(m==="GET"){
+    if(p==="/api/tiles"){const e=await etat();return J({tiles:e.tiles||[],time:e.time})}
+    if(p.startsWith("/api/page/")){const e=await etat();return J((e.pages||{})[p.slice(10)]||{})}
+    if(p.startsWith("/api/view/")){const id=p.slice(10),k=new URLSearchParams(u.split("?")[1]||"").get("k"),b=await bundle(id);
+      return b&&b[k]?J(b[k]):new Response("",{status:404})}
+    if(p==="/api/level")return J({on:false,level:0,peak:0,db:null});
+    return new Response("",{status:404})}
+  if(p.startsWith("/api/action/")){let body={};try{body=JSON.parse(o.body||"{}")}catch(_){}
+    const ok=await queue({path:p,body});
+    return J({ok:true,clear:Object.keys(body).filter(k=>!["action","arg","id","key"].includes(k)),msg:!ok?"Pas de réseau : envoyé dès que possible":pcOn()?"Envoyé au PC : visible dans 1 à 2 minutes":"Enregistré : appliqué dès qu'un PC AI OS sera allumé"})}
+  return J({ok:false,msg:"Disponible sur le PC"})};
+function ago(t){const s=Date.now()/1000-t;if(s<90)return"à l'instant";if(s<3600)return"il y a "+Math.round(s/60)+" min";
+  const d=new Date(t*1000);return(s<86400?"à ":"le "+d.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})+" à ")+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}
+function banner(){const b=document.getElementById("iph");if(!b||!E)return;
+  const on=pcOn(),link=on&&(E.pcs||[]).find(x=>x.kind==="partout")||on&&(E.pcs||[])[0];
+  b.innerHTML='<span>'+(OFF?"Hors connexion · ":"")+'Données '+ago(E.time||0)+' · '+(on?"PC allumé ("+E.host+")":"PC éteint")+'</span>'
+    +(link?'<a href="'+link.url+'">Version complète →</a>':'');}
+document.addEventListener("DOMContentLoaded",()=>{document.body.classList.add("iphone");
+  const st=document.createElement("style");st.textContent="#iph{position:relative;z-index:6;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 6px) 12px 6px;font:12px -apple-system,system-ui,sans-serif;color:#8FA6B4;background:rgba(3,6,11,.92);border-bottom:1px solid rgba(90,220,255,.14)}#iph a{color:#5BE3FF;text-decoration:none;white-space:nowrap;font-weight:600}body.iphone header{padding-top:10px!important;top:auto}body.iphone .ask,body.iphone .chat{display:none!important}body.iphone #home,body.iphone #page{padding-bottom:40px!important}";
+  document.head.appendChild(st);const d=document.createElement("div");d.id="iph";document.body.prepend(d);banner();flush();setInterval(()=>{banner();flush()},30000)});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){etat(true);flush()}});
+})();
+</script>
+</body></html>
