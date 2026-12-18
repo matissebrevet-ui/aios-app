@@ -4,7 +4,7 @@
 <title>AI OS</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AI OS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#03060B"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="referrer" content="no-referrer"><meta name="theme-color" content="#03060B"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 html,body{margin:0;min-height:100%;background:#03060B;color:#D6E6EE;font:15px/1.5 -apple-system,system-ui,sans-serif}
 .c{min-height:100vh;display:grid;place-items:center;padding:28px;box-sizing:border-box;text-align:center}
@@ -16,9 +16,11 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
 /* AI OS pour iPhone : charge l'interface et les données publiées par tes PC dans ton dépôt GitHub privé.
    Le jeton reste sur ce téléphone (il n'est envoyé qu'à api.github.com). */
 (async()=>{
-  const P=new URLSearchParams(location.hash.slice(1)),msg=t=>document.getElementById("m").textContent=t;
-  if(P.get("t")&&P.get("r")){localStorage.aiosT=P.get("t");localStorage.aiosR=P.get("r")}
+  const P=new URLSearchParams(location.hash.slice(1)),Q=new URLSearchParams(location.search),msg=t=>document.getElementById("m").textContent=t;
+  for(const X of [P,Q])if(X.get("t")&&X.get("r")){localStorage.aiosT=X.get("t");localStorage.aiosR=X.get("r")}
   const T=localStorage.aiosT,R=localStorage.aiosR;
+  /* La clé reste dans l'adresse (?r=&t=) : « Sur l'écran d'accueil » la garde, même si l'app change d'onglet (#taches...). */
+  if(T&&R&&(Q.get("t")!==T||location.hash.includes("t=")))history.replaceState(null,"",location.pathname+"?r="+encodeURIComponent(R)+"&t="+encodeURIComponent(T));
   if(!T||!R)return msg("Sur le PC, ouvre AI OS > Téléphone, puis scanne le QR code « App iPhone » avec l'appareil photo.");
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
   let html=null;
