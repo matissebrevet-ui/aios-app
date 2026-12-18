@@ -22,12 +22,12 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
   if(!T||!R)return msg("Sur le PC, ouvre AI OS > Téléphone, puis scanne le QR code « App iPhone » avec l'appareil photo.");
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
   let html=null;
-  try{const r=await fetch((localStorage.aiosAPI||"https://api.github.com")+"/repos/"+R+"/contents/app/index.html",{cache:"no-store",headers:{Authorization:"Bearer "+T,Accept:"application/vnd.github.raw+json","X-GitHub-Api-Version":"2022-11-28"}});
+  try{const r=await fetch("https://api.github.com/repos/"+R+"/contents/app/index.html",{cache:"no-store",headers:{Authorization:"Bearer "+T,Accept:"application/vnd.github.raw+json","X-GitHub-Api-Version":"2022-11-28"}});
     if(r.status===401||r.status===403)return msg("Le jeton GitHub est refusé ou expiré. Sur le PC : AI OS > Téléphone > Changer le jeton, puis rescanne le QR code.");
     if(r.ok){html=await r.text();try{localStorage.aiosHTML=html}catch(_){}}}catch(_){}
   html=html||localStorage.aiosHTML;
   if(!html)return msg("Pas encore de données : allume un PC avec AI OS ouvert (première publication en 1 minute), puis rouvre l'app.");
-  const API=localStorage.aiosAPI||"https://api.github.com";
+  const API="https://api.github.com";
   const shim=document.getElementById("shim").textContent.replace("__CFG__",()=>JSON.stringify({t:T,r:R,api:API}));
   html=html.replace(/<link rel="manifest"[^>]*>/,"").replace('href="/icone.png"','href="apple-touch-icon.png"')
            .replace("<head>",()=>'<head><script>'+shim+'<\/script>');
