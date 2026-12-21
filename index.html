@@ -40,8 +40,17 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
     if(!r){const g=await gh("git/blobs/"+sha,{raw:true});if(!g.ok)throw new Error("fichier "+g.status);r=new Response(await g.arrayBuffer());await BC.put(bkey(sha),r.clone())}
     return new Uint8Array(await r.arrayBuffer())}
   async function pool(items,fn,n){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<items.length){const x=items[i++];await fn(x)}}))}
-  let AUTH=false,OFF=false;
-  async function sync(){   // true : nouvelles données
+  let AUTH=false,OFF=false,UP="";
+  /* Contexte macro écrit par Claude dans le cloud (branche « macro ») : lu directement, sans attendre un PC. */
+  const stamp=m=>String(m&&m.date||"").slice(0,10)+" "+String(m&&m.maj&&m.maj.le||"").slice(0,16);
+  async function syncMacro(){
+    try{const r=await gh("git/ref/heads/macro");if(!r.ok)return false;
+      const c=(await r.json()).object.sha;if(c===ls("aiosMacroCommit"))return false;
+      const f=await gh("contents/macro.json?ref="+c,{raw:true});if(!f.ok)return false;
+      const m=await f.json();if(!m.factors||!m.facts)return false;
+      ls("aiosMacro",m);ls("aiosMacroCommit",c);return true}catch(_){return false}}
+  async function sync(){const a=await syncMain();return AUTH||OFF?a:(await syncMacro())||a}
+  async function syncMain(){   // true : nouvelles données
     let ref;try{ref=await gh("git/ref/heads/main")}catch(_){OFF=true;return false}
     if(ref.status===401||ref.status===403){AUTH=true;return false}
     if(!ref.ok){OFF=true;return false}OFF=false;
@@ -72,16 +81,19 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
     try{for(const o of OPS.filter(o=>!o.sent)){
       const item={id:o.id,path:o.path,body:o.body,date:o.date,at:o.at};
       const content=btoa(unescape(encodeURIComponent(JSON.stringify(item))));
-      let ok=false;for(let i=0;i<4&&!ok;i++){try{const r=await gh("contents/inbox/"+o.at.replace(/[^0-9]/g,"").slice(0,14)+"-"+o.id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"iPhone",content,branch:"inbox"})});
+      let ok=false;for(let i=0;i<4&&!ok;i++){try{const r=await gh("contents/inbox/"+o.at.replace(/[^0-9]/g,"").slice(0,17)+"-"+o.id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"iPhone",content,branch:"inbox"})});
         ok=r.ok||r.status===422;if(!ok&&r.status!==409)break}catch(_){break}if(!ok)await new Promise(z=>setTimeout(z,700))}
       if(!ok)break;o.sent=true;saveOps()}}finally{SENDING=false;banner()}}
-  function record(op){OPS.push({id:uid(),path:op.path,body:op.body,date:today(),at:new Date().toISOString(),sent:false});saveOps();ENG.since&&ENG.since.push(OPS[OPS.length-1]);sendOps()}
+  let LAST=0;   // heure à la milliseconde, toujours croissante : le PC rejoue dans l'ordre exact
+  function record(op){LAST=Math.max(Date.now(),LAST+1);OPS.push({id:uid(),path:op.path,body:op.body,date:today(),at:new Date(LAST).toISOString(),sent:false});saveOps();ENG.since&&ENG.since.push(OPS[OPS.length-1]);sendOps()}
 
   /* ---------- moteur Python local ---------- */
   const ENG={w:null,ready:false,q:new Map(),n:0,wait:[],since:null,err:null};
   async function startEngine(){
     const tree=ls("aiosTree"),files={};
     await pool(Object.keys(tree).filter(p=>/^(code|donnees|pea)\//.test(p)),async p=>{files[p]=await blob(tree[p])},6);
+    const MP="donnees/SuiviPEA/macro.json",mc=ls("aiosMacro");
+    if(mc){let cur=null;try{cur=JSON.parse(dec.decode(files[MP]))}catch(_){}if(stamp(mc)>stamp(cur))files[MP]=new TextEncoder().encode(JSON.stringify(mc))}
     const w=new Worker("worker.mjs",{type:"module"}),since=[];ENG.since=since;
     w.onmessage=async e=>{const d=e.data;
       if(d.type==="ready"){const old=ENG.w;ENG.w=w;
@@ -100,10 +112,32 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
     if(p==="/pea/api/state"&&E.pea)return{status:200,body:E.pea.state};
     if(p==="/pea/api/journal"&&E.pea)return{status:200,body:E.pea.journal};
     return null}
+  /* Enregistrement audio : envoyé par morceaux dans une branche à part (audio-<id>), que le PC efface après l'avoir repris. */
+  const b64=b=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(r.result.slice(r.result.indexOf(",")+1));r.onerror=()=>ko(new Error("fichier illisible"));r.readAsDataURL(b)});
+  async function ghPost(path,body){let err="réseau";
+    for(let i=0;i<5;i++){try{const r=await gh(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+        if(r.ok)return r.json();err="GitHub "+r.status;if(r.status<500&&r.status!==429)break}catch(_){}
+      await new Promise(z=>setTimeout(z,1500*(i+1)))}
+    throw new Error(err)}
+  async function importAudio(file,title){
+    if(UP)throw new Error("un envoi est déjà en cours");
+    if(!file.size)throw new Error("fichier vide");if(file.size>300e6)throw new Error("fichier trop gros (300 Mo maximum)");
+    let lock=null;UP="0 %";banner();
+    try{try{lock=await navigator.wakeLock.request("screen")}catch(_){}
+      const id=uid(),S=6*1024*1024,n=Math.ceil(file.size/S),tree=[];
+      for(let i=0;i<n;i++){const b=await ghPost("git/blobs",{content:await b64(file.slice(i*S,(i+1)*S)),encoding:"base64"});
+        tree.push({path:String(i).padStart(4,"0")+".bin",mode:"100644",type:"blob",sha:b.sha});UP=Math.round((i+1)/n*100)+" %";banner()}
+      const t=await ghPost("git/trees",{tree}),c=await ghPost("git/commits",{message:"Enregistrement iPhone",tree:t.sha,parents:[]});
+      await ghPost("git/refs",{ref:"refs/heads/audio-"+id,sha:c.sha});
+      const m=file.lastModified,d=new Date(m&&Date.now()-m<30*864e5?m:Date.now()),start=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,19);
+      const r=await window.AIOS.call("POST","/api/action/cours",JSON.stringify({action:"import_audio",id,title,start}));
+      if(!r.body.ok)throw new Error(r.body.msg);return r.body}
+    finally{UP="";try{lock&&lock.release()}catch(_){}banner()}}
   window.AIOS={
     async call(method,url,body){
       if(!ENG.ready){if(method==="GET"){const f=await fallback(method,url);if(f)return f}await new Promise(r=>ENG.wait.push(r))}
       const out=await engCall(method,url,body);if(out.op)record(out.op);return{status:out.status,body:out.body}},
+    importAudio,
     peaHTML:()=>txt("app/pea.html"),
     pending:()=>OPS.length};
   startEngine();
@@ -115,9 +149,9 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
   function banner(){const b=document.getElementById("iph");if(!b)return;
     const on=pcOn(),link=on&&((E.pcs||[]).find(x=>x.kind==="partout")||(E.pcs||[])[0]),n=OPS.length,u=OPS.filter(o=>!o.sent).length;
     b.innerHTML='<span>'+(OFF?"Hors connexion · ":"")+"PC "+(on?"allumé":"éteint")+" · données "+ago(E.time||0)
-      +(n?' · <b>'+n+(u?" à envoyer":" en attente du PC")+'</b>':"")+(ENG.err?" · moteur indisponible":ENG.ready?"":" · démarrage…")+'</span>'
+      +(n?' · <b>'+n+(u?" à envoyer":" en attente du PC")+'</b>':"")+(UP?" · <b>envoi audio "+UP+"</b>":"")+(ENG.err?" · moteur indisponible":ENG.ready?"":" · démarrage…")+'</span>'
       +(link?'<a href="'+link.url+'">Version complète →</a>':'')}
-  async function refresh(){if(await sync()){E=JSON.parse(await txt("etat.json")||"{}");pruneOps();startEngine()}sendOps();banner()}
+  async function refresh(){if(UP)return;if(await sync()){E=JSON.parse(await txt("etat.json")||"{}");pruneOps();startEngine()}sendOps();banner()}
   const shim='<script>window.AIOS_IPHONE=true;(()=>{const _f=window.fetch.bind(window),A=window.AIOS;'
     +'window.fetch=async(u,o={})=>{if(typeof u!=="string"||!u.startsWith("/"))return _f(u,o);'
     +'const r=await A.call((o.method||"GET").toUpperCase(),u,o.body||null);'
