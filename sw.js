@@ -1,5 +1,5 @@
 /* AI OS iPhone : l'app s'ouvre sans réseau. Le moteur Python (dossier pyodide/, ~20 Mo) est gardé une fois pour toutes. */
-const C = "aios-v2", PY = "aios-pyodide-314.0.8";
+const C = "aios-v3", PY = "aios-pyodide-314.0.8";
 const SHELL = ["./", "index.html", "worker.mjs", "phone_runtime.py", "pea.html", "apple-touch-icon.png", "icone.png"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); });
 self.addEventListener("activate", e => e.waitUntil((async () => {

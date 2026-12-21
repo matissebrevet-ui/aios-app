@@ -133,6 +133,8 @@ def adapter_action(aid, body):
     a = body.get("action")
     if a in BLOCK.get(aid, ()):
         return 200, {"ok": False, "msg": "Disponible sur le PC"}, None
+    if aid == "cours" and a == "import_audio" and not hasattr(sys.modules["lecture"], "import_folder"):
+        return 200, {"ok": False, "msg": "Mets d'abord AI OS à jour sur un PC"}, None
     before = _task_ids() if aid == "taches" and a == "add" else None
     try:
         res = mod.action(body) or "ok"
@@ -146,6 +148,10 @@ def adapter_action(aid, body):
         if new:
             it = new[-1]
             op = {"action": "add", "task": it["text"], "due": it["due"], "prio": it["prio"], "id": it["id"]}
+    if aid == "taches" and a == "toggle" and getattr(mod, "SETS_DONE", False):   # l'état voulu, pas une bascule
+        import tasks as T
+        it = next((x for x in T.load() if x["id"] == body.get("arg")), None)
+        op = {"action": "set", "arg": it["id"], "done": it["done"]} if it else op
     if aid == "brain" and a in ("capture", "new", "from_course"):   # la note exacte, pas sa recréation
         import brain as B
         key = res.get("key") or res.get("open")
@@ -173,7 +179,6 @@ def call(method, url, body_json=None, replay=False):
         elif path.startswith("/api/view/"):
             mod = hub.ADAPTERS.get(path.rsplit("/", 1)[1])
             v = mod.view(q.get("k", [""])[0])
-            v.pop("copy", None)
             v["canResume"] = False
             code, out = 200, v
         elif path == "/api/level":
