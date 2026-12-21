@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Suivi PEA</title><style>html,body{margin:0;background:#070C11;color:#9FB3C2;font:14px -apple-system,system-ui,sans-serif}</style>
+<script>
+/* Page complète du suivi PEA dans l'app iPhone : la même page que sur le PC, calculée par le moteur local. */
+(async () => {
+  const A = parent.AIOS;
+  if (!A) { document.body.textContent = "Ouvre le suivi depuis l'app AI OS."; return; }
+  let html = await A.peaHTML();
+  if (!html) { document.body.textContent = "Le suivi PEA n'a pas encore été publié par un PC."; return; }
+  const shim = "<script>(()=>{const A=parent.AIOS,_f=window.fetch.bind(window);window.fetch=async(u,o={})=>{"
+    + "if(typeof u==='string'&&u.startsWith('/api/')){const r=await A.call((o.method||'GET').toUpperCase(),'/pea'+u,o.body||null);"
+    + "return new Response(JSON.stringify(r.body),{status:r.status,headers:{'Content-Type':'application/json'}})}return _f(u,o)}})()<\/script>";
+  html = html.replace("<head>", () => "<head>" + shim);
+  document.open(); document.write(html); document.close();
+})();
+</script></head><body>Chargement du suivi…</body></html>

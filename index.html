@@ -8,83 +8,129 @@
 <style>
 html,body{margin:0;min-height:100%;background:#03060B;color:#D6E6EE;font:15px/1.5 -apple-system,system-ui,sans-serif}
 .c{min-height:100vh;display:grid;place-items:center;padding:28px;box-sizing:border-box;text-align:center}
-.c div{max-width:420px}h1{font-size:15px;letter-spacing:.5em;color:#5BE3FF;font-weight:600}
+.c>div{max-width:420px;width:100%}h1{font-size:15px;letter-spacing:.5em;color:#5BE3FF;font-weight:600}
 p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid #5BE3FF;box-shadow:0 0 18px #5BE3FF;margin:0 auto 18px;animation:p 1.6s ease-in-out infinite}
 @keyframes p{50%{opacity:.4}}
 </style></head><body><div class="c"><div><div class="ring"></div><h1>AI OS</h1><p id="m">Chargement…</p></div></div>
 <script>
-/* AI OS pour iPhone : charge l'interface et les données publiées par tes PC dans ton dépôt GitHub privé.
-   Le jeton reste sur ce téléphone (il n'est envoyé qu'à api.github.com). */
+/* AI OS sur iPhone. Tout tourne ici : le même code Python que sur tes PC (moteur Pyodide, worker.mjs) travaille
+   sur une copie de tes données publiée dans ton dépôt GitHub privé. Ce que tu fais est appliqué tout de suite
+   sur l'iPhone, puis envoyé au PC (branche « inbox »), qui le refait dès qu'il s'allume.
+   Le jeton reste sur ce téléphone et n'est envoyé qu'à api.github.com. */
 (async()=>{
   const P=new URLSearchParams(location.hash.slice(1)),Q=new URLSearchParams(location.search),msg=t=>document.getElementById("m").textContent=t;
   for(const X of [P,Q])if(X.get("t")&&X.get("r")){localStorage.aiosT=X.get("t");localStorage.aiosR=X.get("r")}
   const T=localStorage.aiosT,R=localStorage.aiosR;
-  /* La clé reste dans l'adresse (?r=&t=) : « Sur l'écran d'accueil » la garde, même si l'app change d'onglet (#taches...). */
+  /* La clé reste dans l'adresse (?r=&t=) : « Sur l'écran d'accueil » la garde, même si l'app change d'onglet. */
   if(T&&R&&(Q.get("t")!==T||location.hash.includes("t=")))history.replaceState(null,"",location.pathname+"?r="+encodeURIComponent(R)+"&t="+encodeURIComponent(T));
   if(!T||!R){msg("Colle ici le lien de l'app (bouton « Copier le lien » dans AI OS > Téléphone sur le PC) :");
-    const f=document.createElement("div");f.innerHTML='<textarea id="lk" rows="4" style="width:100%;box-sizing:border-box;margin:10px 0;background:#08121A;color:#D6E6EE;border:1px solid #2A6A7A;border-radius:8px;padding:10px;font:14px -apple-system,sans-serif" placeholder="https://matissebrevet-ui.github.io/aios-app/…"></textarea><button id="ok" style="width:100%;padding:12px;border-radius:10px;border:1px solid #5BE3FF;background:transparent;color:#5BE3FF;font:600 15px -apple-system,sans-serif">Valider</button>';
+    const f=document.createElement("div");f.innerHTML='<textarea id="lk" rows="4" style="width:100%;box-sizing:border-box;margin:10px 0;background:#08121A;color:#D6E6EE;border:1px solid #2A6A7A;border-radius:8px;padding:10px;font:14px -apple-system,sans-serif" placeholder="https://…/aios-app/?r=…"></textarea><button id="ok" style="width:100%;padding:12px;border-radius:10px;border:1px solid #5BE3FF;background:transparent;color:#5BE3FF;font:600 15px -apple-system,sans-serif">Valider</button>';
     document.getElementById("m").after(f);
     document.getElementById("ok").onclick=()=>{const v=document.getElementById("lk").value.trim(),i=v.search(/[?#]/),X=new URLSearchParams(i<0?"":v.slice(i+1).replace("#","&"));
       if(X.get("t")&&X.get("r")){localStorage.aiosT=X.get("t");localStorage.aiosR=X.get("r");location.replace(location.pathname+"?r="+encodeURIComponent(X.get("r"))+"&t="+encodeURIComponent(X.get("t")))}
       else msg("Ce lien ne contient pas la clé : recopie-le depuis AI OS > Téléphone > Copier le lien.")};
     return}
   if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-  let html=null;
-  try{const r=await fetch("https://api.github.com/repos/"+R+"/contents/app/index.html",{cache:"no-store",headers:{Authorization:"Bearer "+T,Accept:"application/vnd.github.raw+json","X-GitHub-Api-Version":"2022-11-28"}});
-    if(r.status===401||r.status===403)return msg("Le jeton GitHub est refusé ou expiré. Sur le PC : AI OS > Téléphone > Changer le jeton, puis rescanne le QR code.");
-    if(r.ok){html=await r.text();try{localStorage.aiosHTML=html}catch(_){}}}catch(_){}
-  html=html||localStorage.aiosHTML;
-  if(!html)return msg("Pas encore de données : allume un PC avec AI OS ouvert (première publication en 1 minute), puis rouvre l'app.");
-  const API="https://api.github.com";
-  const shim=document.getElementById("shim").textContent.replace("__CFG__",()=>JSON.stringify({t:T,r:R,api:API}));
-  html=html.replace(/<link rel="manifest"[^>]*>/,"").replace('href="/icone.png"','href="apple-touch-icon.png"')
-           .replace("<head>",()=>'<head><script>'+shim+'<\/script>');
-  document.open();document.write(html);document.close();
-})();
-</script>
-<script type="text/plain" id="shim">
-(()=>{const CFG=__CFG__;window.AIOS_IPHONE=true;
-const _f=window.fetch.bind(window),ls=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage[k]||"null");localStorage[k]=JSON.stringify(v)}catch(_){return null}};
-const gh=(p,o={})=>_f(CFG.api+"/repos/"+CFG.r+"/"+p,{cache:"no-store",...o,headers:{Authorization:"Bearer "+CFG.t,Accept:"application/vnd.github.raw+json","X-GitHub-Api-Version":"2022-11-28",...(o.headers||{})}});
-let E=ls("aiosEtat"),ET=0,OFF=false;const B={};
-async function etat(force){if(E&&!force&&Date.now()-ET<30000)return E;
-  try{const r=await gh("contents/etat.json");if(r.ok){E=await r.json();ET=Date.now();OFF=false;ls("aiosEtat",E)}else OFF=true}catch(_){OFF=true}
-  banner();return E||{tiles:[],pages:{}}}
-async function bundle(id){const e=await etat(),sha=(e.bundles||{})[id];if(B[id]&&B[id].sha===sha)return B[id].data;
-  try{const r=await gh("contents/vues/"+id+".json");if(r.ok){const data=await r.json();B[id]={sha,data};return data}}catch(_){}
-  return B[id]?B[id].data:{}}
-const pcOn=()=>E&&E.time&&Date.now()/1000-E.time<15*60;
-const J=(o,s=200)=>new Response(JSON.stringify(o),{status:s,headers:{"Content-Type":"application/json"}});
-async function queue(item){const name="inbox/"+Date.now()+"-"+Math.random().toString(36).slice(2,8)+".json";
-  const content=btoa(unescape(encodeURIComponent(JSON.stringify({...item,at:new Date().toISOString()}))));
-  for(let i=0;i<4;i++){try{const r=await gh("contents/"+name,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"iPhone",content,branch:"inbox"})});if(r.ok)return true;if(r.status!==409)break}catch(_){}await new Promise(z=>setTimeout(z,800))}
-  const p=ls("aiosPending")||[];p.push({name,content});ls("aiosPending",p);return false}
-async function flush(){const p=ls("aiosPending")||[];if(!p.length)return;const left=[];
-  for(const x of p){try{const r=await gh("contents/"+x.name,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"iPhone",content:x.content,branch:"inbox"})});if(!r.ok&&r.status!==422)left.push(x)}catch(_){left.push(x)}}
-  ls("aiosPending",left)}
-window.fetch=async(u,o={})=>{if(typeof u!=="string"||!u.startsWith("/"))return _f(u,o);
-  const p=u.split("?")[0],m=(o.method||"GET").toUpperCase();
-  if(m==="GET"){
-    if(p==="/api/tiles"){const e=await etat();return J({tiles:e.tiles||[],time:e.time})}
-    if(p.startsWith("/api/page/")){const e=await etat();return J((e.pages||{})[p.slice(10)]||{})}
-    if(p.startsWith("/api/view/")){const id=p.slice(10),k=new URLSearchParams(u.split("?")[1]||"").get("k"),b=await bundle(id);
-      return b&&b[k]?J(b[k]):new Response("",{status:404})}
-    if(p==="/api/level")return J({on:false,level:0,peak:0,db:null});
-    return new Response("",{status:404})}
-  if(p.startsWith("/api/action/")){let body={};try{body=JSON.parse(o.body||"{}")}catch(_){}
-    const ok=await queue({path:p,body});
-    return J({ok:true,clear:Object.keys(body).filter(k=>!["action","arg","id","key"].includes(k)),msg:!ok?"Pas de réseau : envoyé dès que possible":pcOn()?"Envoyé au PC : visible dans 1 à 2 minutes":"Enregistré : appliqué dès qu'un PC AI OS sera allumé"})}
-  return J({ok:false,msg:"Disponible sur le PC"})};
-function ago(t){const s=Date.now()/1000-t;if(s<90)return"à l'instant";if(s<3600)return"il y a "+Math.round(s/60)+" min";
-  const d=new Date(t*1000);return(s<86400?"à ":"le "+d.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})+" à ")+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}
-function banner(){const b=document.getElementById("iph");if(!b||!E)return;
-  const on=pcOn(),link=on&&(E.pcs||[]).find(x=>x.kind==="partout")||on&&(E.pcs||[])[0];
-  b.innerHTML='<span>'+(OFF?"Hors connexion · ":"")+'Données '+ago(E.time||0)+' · '+(on?"PC allumé ("+E.host+")":"PC éteint")+'</span>'
-    +(link?'<a href="'+link.url+'">Version complète →</a>':'');}
-document.addEventListener("DOMContentLoaded",()=>{document.body.classList.add("iphone");
-  const st=document.createElement("style");st.textContent="#iph{position:relative;z-index:6;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 6px) 12px 6px;font:12px -apple-system,system-ui,sans-serif;color:#8FA6B4;background:rgba(3,6,11,.92);border-bottom:1px solid rgba(90,220,255,.14)}#iph a{color:#5BE3FF;text-decoration:none;white-space:nowrap;font-weight:600}body.iphone header{padding-top:10px!important;top:auto}body.iphone .ask,body.iphone .chat{display:none!important}body.iphone #home,body.iphone #page{padding-bottom:40px!important}";
-  document.head.appendChild(st);const d=document.createElement("div");d.id="iph";document.body.prepend(d);banner();flush();setInterval(()=>{banner();flush()},30000)});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){etat(true);flush()}});
+
+  /* ---------- copie locale du dépôt (fichiers rangés par empreinte : seuls les changements sont téléchargés) ---------- */
+  const API="https://api.github.com",ls=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage[k]||"null");localStorage[k]=JSON.stringify(v)}catch(_){return null}};
+  const gh=(p,o={})=>fetch(API+"/repos/"+R+"/"+p,{cache:"no-store",...o,headers:{Authorization:"Bearer "+T,"X-GitHub-Api-Version":"2022-11-28",Accept:o.raw?"application/vnd.github.raw+json":"application/vnd.github+json",...(o.headers||{})}});
+  const BC=await caches.open("aios-fichiers"),bkey=sha=>new Request("https://aios.local/blob/"+sha);
+  async function blob(sha){let r=await BC.match(bkey(sha));
+    if(!r){const g=await gh("git/blobs/"+sha,{raw:true});if(!g.ok)throw new Error("fichier "+g.status);r=new Response(await g.arrayBuffer());await BC.put(bkey(sha),r.clone())}
+    return new Uint8Array(await r.arrayBuffer())}
+  async function pool(items,fn,n){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<items.length){const x=items[i++];await fn(x)}}))}
+  let AUTH=false,OFF=false;
+  async function sync(){   // true : nouvelles données
+    let ref;try{ref=await gh("git/ref/heads/main")}catch(_){OFF=true;return false}
+    if(ref.status===401||ref.status===403){AUTH=true;return false}
+    if(!ref.ok){OFF=true;return false}OFF=false;
+    const c=(await ref.json()).object.sha;if(c===ls("aiosCommit")&&ls("aiosTree"))return false;
+    const t=await (await gh("git/trees/"+c+"?recursive=1")).json(),tree={};
+    for(const e of t.tree||[])if(e.type==="blob")tree[e.path]=e.sha;
+    await pool(Object.keys(tree).filter(p=>!p.startsWith("vues/")),p=>blob(tree[p]),6);
+    ls("aiosTree",tree);ls("aiosCommit",c);
+    const keep=new Set(Object.values(tree).map(s=>bkey(s).url));for(const k of await BC.keys())if(!keep.has(k.url))BC.delete(k);
+    return true}
+  if(!ls("aiosTree"))msg("Première synchronisation de tes données…");
+  await sync();
+  if(AUTH)return msg("Le jeton GitHub est refusé ou expiré. Sur le PC : AI OS > Téléphone > Changer le jeton, puis recopie le lien.");
+  if(!ls("aiosTree"))return msg("Pas encore de données : allume un PC avec AI OS ouvert (première publication en 1 minute), puis rouvre l'app.");
+  const dec=new TextDecoder();
+  const txt=async p=>{const t=ls("aiosTree");try{return t&&t[p]?dec.decode(await blob(t[p])):null}catch(_){return null}};
+  let E=JSON.parse(await txt("etat.json")||"{}");
+  const html=await txt("app/index.html");
+  if(!html)return msg("L'interface n'est pas encore publiée : allume un PC avec AI OS ouvert.");
+
+  /* ---------- actions faites sur l'iPhone ---------- */
+  let OPS=ls("aiosOps")||[];const saveOps=()=>ls("aiosOps",OPS);
+  const pruneOps=()=>{const done=new Set(E.applied||[]);OPS=OPS.filter(o=>!done.has(o.id));saveOps()};pruneOps();
+  const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+  const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)).replace(/-/g,"").slice(0,16);
+  let SENDING=false;
+  async function sendOps(){if(SENDING)return;SENDING=true;
+    try{for(const o of OPS.filter(o=>!o.sent)){
+      const item={id:o.id,path:o.path,body:o.body,date:o.date,at:o.at};
+      const content=btoa(unescape(encodeURIComponent(JSON.stringify(item))));
+      let ok=false;for(let i=0;i<4&&!ok;i++){try{const r=await gh("contents/inbox/"+o.at.replace(/[^0-9]/g,"").slice(0,14)+"-"+o.id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"iPhone",content,branch:"inbox"})});
+        ok=r.ok||r.status===422;if(!ok&&r.status!==409)break}catch(_){break}if(!ok)await new Promise(z=>setTimeout(z,700))}
+      if(!ok)break;o.sent=true;saveOps()}}finally{SENDING=false;banner()}}
+  function record(op){OPS.push({id:uid(),path:op.path,body:op.body,date:today(),at:new Date().toISOString(),sent:false});saveOps();ENG.since&&ENG.since.push(OPS[OPS.length-1]);sendOps()}
+
+  /* ---------- moteur Python local ---------- */
+  const ENG={w:null,ready:false,q:new Map(),n:0,wait:[],since:null,err:null};
+  async function startEngine(){
+    const tree=ls("aiosTree"),files={};
+    await pool(Object.keys(tree).filter(p=>/^(code|donnees|pea)\//.test(p)),async p=>{files[p]=await blob(tree[p])},6);
+    const w=new Worker("worker.mjs",{type:"module"}),since=[];ENG.since=since;
+    w.onmessage=async e=>{const d=e.data;
+      if(d.type==="ready"){const old=ENG.w;ENG.w=w;
+        for(const o of since)await new Promise(res=>{const id=++ENG.n;ENG.q.set(id,res);w.postMessage({id,method:"POST",url:o.path,body:o.body})});
+        ENG.since=null;ENG.ready=true;if(old&&old!==w)old.terminate();ENG.wait.splice(0).forEach(f=>f());banner()}
+      else if(d.type==="res"){const f=ENG.q.get(d.id);ENG.q.delete(d.id);f&&f(d.out)}
+      else if(d.type==="error"){ENG.err=d.msg;console.error("Moteur AI OS :",d.msg);banner()}};
+    w.postMessage({type:"init",files,ops:OPS.map(o=>({path:o.path,body:o.body}))})}
+  const engCall=(method,url,body)=>new Promise(res=>{const id=++ENG.n;ENG.q.set(id,res);ENG.w.postMessage({id,method,url,body})});
+  async function bundle(id){const t=await txt("vues/"+id+".json");try{return JSON.parse(t||"{}")}catch(_){return{}}}
+  async function fallback(method,url){const p=url.split("?")[0];   // en attendant le moteur (quelques secondes) : ce que le PC a calculé
+    if(p==="/api/tiles")return{status:200,body:{tiles:E.tiles||[],time:E.time}};
+    if(p.startsWith("/api/page/")){const id=p.slice(10),b={...((E.pages||{})[id]||{})};if(id==="pea")b.url="pea.html";return{status:200,body:b}}
+    if(p.startsWith("/api/view/")){const b=await bundle(p.slice(10)),k=new URLSearchParams(url.split("?")[1]||"").get("k");return b[k]?{status:200,body:b[k]}:{status:404,body:{}}}
+    if(p==="/api/level")return{status:200,body:{on:false,level:0,peak:0,db:null}};
+    if(p==="/pea/api/state"&&E.pea)return{status:200,body:E.pea.state};
+    if(p==="/pea/api/journal"&&E.pea)return{status:200,body:E.pea.journal};
+    return null}
+  window.AIOS={
+    async call(method,url,body){
+      if(!ENG.ready){if(method==="GET"){const f=await fallback(method,url);if(f)return f}await new Promise(r=>ENG.wait.push(r))}
+      const out=await engCall(method,url,body);if(out.op)record(out.op);return{status:out.status,body:out.body}},
+    peaHTML:()=>txt("app/pea.html"),
+    pending:()=>OPS.length};
+  startEngine();
+
+  /* ---------- bandeau : fraîcheur des données, PC allumé, modifications en attente ---------- */
+  const pcOn=()=>E.time&&Date.now()/1000-E.time<15*60;
+  function ago(t){const s=Date.now()/1000-t;if(s<90)return"à l'instant";if(s<3600)return"il y a "+Math.round(s/60)+" min";
+    const d=new Date(t*1000);return(s<86400?"à ":"le "+d.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})+" à ")+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}
+  function banner(){const b=document.getElementById("iph");if(!b)return;
+    const on=pcOn(),link=on&&((E.pcs||[]).find(x=>x.kind==="partout")||(E.pcs||[])[0]),n=OPS.length,u=OPS.filter(o=>!o.sent).length;
+    b.innerHTML='<span>'+(OFF?"Hors connexion · ":"")+"PC "+(on?"allumé":"éteint")+" · données "+ago(E.time||0)
+      +(n?' · <b>'+n+(u?" à envoyer":" en attente du PC")+'</b>':"")+(ENG.err?" · moteur indisponible":ENG.ready?"":" · démarrage…")+'</span>'
+      +(link?'<a href="'+link.url+'">Version complète →</a>':'')}
+  async function refresh(){if(await sync()){E=JSON.parse(await txt("etat.json")||"{}");pruneOps();startEngine()}sendOps();banner()}
+  const shim='<script>window.AIOS_IPHONE=true;(()=>{const _f=window.fetch.bind(window),A=window.AIOS;'
+    +'window.fetch=async(u,o={})=>{if(typeof u!=="string"||!u.startsWith("/"))return _f(u,o);'
+    +'const r=await A.call((o.method||"GET").toUpperCase(),u,o.body||null);'
+    +'return new Response(r.status===404&&!Object.keys(r.body||{}).length?"":JSON.stringify(r.body),{status:r.status,headers:{"Content-Type":"application/json"}})};'
+    +'document.addEventListener("DOMContentLoaded",()=>{document.body.classList.add("iphone");const st=document.createElement("style");'
+    +'st.textContent="#iph{position:relative;z-index:6;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 6px) 12px 6px;font:12px -apple-system,system-ui,sans-serif;color:#8FA6B4;background:rgba(3,6,11,.92);border-bottom:1px solid rgba(90,220,255,.14)}#iph b{color:#F2A93B;font-weight:600}#iph a{color:#5BE3FF;text-decoration:none;white-space:nowrap;font-weight:600}body.iphone .ask,body.iphone .chat{display:none!important}body.iphone #home,body.iphone #page{padding-bottom:40px!important}";'
+    +'document.head.appendChild(st);const d=document.createElement("div");d.id="iph";document.body.prepend(d);window.AIOS_BANNER&&window.AIOS_BANNER()})})()<\/script>';
+  window.AIOS_BANNER=banner;
+  const page=html.replace(/<link rel="manifest"[^>]*>/,"").replace('href="/icone.png"','href="apple-touch-icon.png"').replace("<head>",()=>"<head>"+shim);
+  document.open();document.write(page);document.close();
+  setInterval(refresh,60000);setInterval(banner,30000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
+  sendOps();
 })();
 </script>
 </body></html>
