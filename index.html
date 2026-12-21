@@ -49,7 +49,15 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
       const f=await gh("contents/macro.json?ref="+c,{raw:true});if(!f.ok)return false;
       const m=await f.json();if(!m.factors||!m.facts)return false;
       ls("aiosMacro",m);ls("aiosMacroCommit",c);return true}catch(_){return false}}
-  async function sync(){const a=await syncMain();return AUTH||OFF?a:(await syncMacro())||a}
+  /* Analyse détaillée de la tranche PEA de la semaine, écrite par Claude chaque lundi (branche « revue ») : même chemin. */
+  const rstamp=r=>String(r&&r.jour||"").slice(0,10)+" "+String(r&&r.le||"").slice(0,16);
+  async function syncRevue(){
+    try{const r=await gh("git/ref/heads/revue");if(!r.ok)return false;
+      const c=(await r.json()).object.sha;if(c===ls("aiosRevueCommit"))return false;
+      const f=await gh("contents/revue.json?ref="+c,{raw:true});if(!f.ok)return false;
+      const v=await f.json();if(!v.jour||!v.resume)return false;
+      ls("aiosRevue",v);ls("aiosRevueCommit",c);return true}catch(_){return false}}
+  async function sync(){let a=await syncMain();if(AUTH||OFF)return a;a=(await syncMacro())||a;return(await syncRevue())||a}
   async function syncMain(){   // true : nouvelles données
     let ref;try{ref=await gh("git/ref/heads/main")}catch(_){OFF=true;return false}
     if(ref.status===401||ref.status===403){AUTH=true;return false}
@@ -94,6 +102,8 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
     await pool(Object.keys(tree).filter(p=>/^(code|donnees|pea)\//.test(p)),async p=>{files[p]=await blob(tree[p])},6);
     const MP="donnees/SuiviPEA/macro.json",mc=ls("aiosMacro");
     if(mc){let cur=null;try{cur=JSON.parse(dec.decode(files[MP]))}catch(_){}if(stamp(mc)>stamp(cur))files[MP]=new TextEncoder().encode(JSON.stringify(mc))}
+    const RP="donnees/SuiviPEA/revue.json",rv=ls("aiosRevue");
+    if(rv){let cur=null;try{cur=JSON.parse(dec.decode(files[RP]))}catch(_){}if(rstamp(rv)>rstamp(cur))files[RP]=new TextEncoder().encode(JSON.stringify(rv))}
     const w=new Worker("worker.mjs",{type:"module"}),since=[];ENG.since=since;
     w.onmessage=async e=>{const d=e.data;
       if(d.type==="ready"){const old=ENG.w;ENG.w=w;
