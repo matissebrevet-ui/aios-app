@@ -57,7 +57,15 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
       const f=await gh("contents/revue.json?ref="+c,{raw:true});if(!f.ok)return false;
       const v=await f.json();if(!v.jour||!v.resume)return false;
       ls("aiosRevue",v);ls("aiosRevueCommit",c);return true}catch(_){return false}}
-  async function sync(){let a=await syncMain();if(AUTH||OFF)return a;a=(await syncMacro())||a;return(await syncRevue())||a}
+  /* Cours de Bourse relevés par le robot GitHub pendant la séance (branche « cours ») : appliqués sans redémarrer le moteur. */
+  let COURS_NEW=false;
+  async function syncCours(){
+    try{const r=await gh("git/ref/heads/cours");if(!r.ok)return false;
+      const c=(await r.json()).object.sha;if(c===ls("aiosCoursCommit"))return false;
+      const f=await gh("contents/cours.json?ref="+c,{raw:true});if(!f.ok)return false;
+      const v=await f.json();if(!v.quotes)return false;
+      ls("aiosCours",v);ls("aiosCoursCommit",c);return true}catch(_){return false}}
+  async function sync(){let a=await syncMain();if(AUTH||OFF)return a;if(await syncCours())COURS_NEW=true;a=(await syncMacro())||a;return(await syncRevue())||a}
   async function syncMain(){   // true : nouvelles données
     let ref;try{ref=await gh("git/ref/heads/main")}catch(_){OFF=true;return false}
     if(ref.status===401||ref.status===403){AUTH=true;return false}
@@ -111,7 +119,8 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
         ENG.since=null;ENG.ready=true;if(old&&old!==w)old.terminate();ENG.wait.splice(0).forEach(f=>f());banner()}
       else if(d.type==="res"){const f=ENG.q.get(d.id);ENG.q.delete(d.id);f&&f(d.out)}
       else if(d.type==="error"){ENG.err=d.msg;console.error("Moteur AI OS :",d.msg);banner()}};
-    w.postMessage({type:"init",files,ops:OPS.map(o=>({path:o.path,body:o.body}))})}
+    COURS_NEW=false;
+    w.postMessage({type:"init",files,cours:ls("aiosCours"),ops:OPS.map(o=>({path:o.path,body:o.body}))})}
   const engCall=(method,url,body)=>new Promise(res=>{const id=++ENG.n;ENG.q.set(id,res);ENG.w.postMessage({id,method,url,body})});
   async function bundle(id){const t=await txt("vues/"+id+".json");try{return JSON.parse(t||"{}")}catch(_){return{}}}
   async function fallback(method,url){const p=url.split("?")[0];   // en attendant le moteur (quelques secondes) : ce que le PC a calculé
@@ -161,7 +170,9 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
     b.innerHTML='<span>'+(OFF?"Hors connexion · ":"")+"PC "+(on?"allumé":"éteint")+" · données "+ago(E.time||0)
       +(n?' · <b>'+n+(u?" à envoyer":" en attente du PC")+'</b>':"")+(UP?" · <b>envoi audio "+UP+"</b>":"")+(ENG.err?" · moteur indisponible":ENG.ready?"":" · démarrage…")+'</span>'
       +(link?'<a href="'+link.url+'">Version complète →</a>':'')}
-  async function refresh(){if(UP)return;if(await sync()){E=JSON.parse(await txt("etat.json")||"{}");pruneOps();startEngine()}sendOps();banner()}
+  async function refresh(){if(UP)return;if(await sync()){E=JSON.parse(await txt("etat.json")||"{}");pruneOps();startEngine()}
+    else if(COURS_NEW&&ENG.ready&&ENG.w){COURS_NEW=false;ENG.w.postMessage({type:"cours",data:ls("aiosCours")})}
+    sendOps();banner()}
   const shim='<script>window.AIOS_IPHONE=true;(()=>{const _f=window.fetch.bind(window),A=window.AIOS;'
     +'window.fetch=async(u,o={})=>{if(typeof u!=="string"||!u.startsWith("/"))return _f(u,o);'
     +'const r=await A.call((o.method||"GET").toUpperCase(),u,o.body||null);'

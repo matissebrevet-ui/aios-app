@@ -59,6 +59,53 @@ def pea():
     return _PEA["S"]
 
 
+def _ts(x):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(x)).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def apply_cours(js):
+    """Cours relevés par le robot GitHub (branche « cours ») : remplacent ceux du dernier PC s'ils sont plus récents."""
+    import pandas as pd
+    S = pea()
+    d = json.loads(js) if isinstance(js, str) else js
+    got = {s: q for s, q in (d.get("quotes") or {}).items()
+           if q.get("price") and _ts(q.get("time")) > _ts((S.QUOTES.get(s) or {}).get("time"))}
+    if not got:
+        return 0
+    rec = {}
+    for sym, h in (d.get("hist") or {}).items():
+        try:
+            cols = {c: h[c] for c in ("Open", "High", "Low", "Close", "Volume") if c in h}
+            df = pd.DataFrame(cols, index=pd.to_datetime(h["d"]), dtype="float64").dropna(how="all")
+            if len(df) and sym in S.HIST:
+                rec[sym] = df
+        except Exception:
+            pass
+    with S.LOCK:
+        if rec:
+            merged = S.engine.merge(S.HIST, rec)
+            S.HIST.clear()
+            S.HIST.update(merged)
+        for s, q in got.items():
+            S.QUOTES[s] = {"price": q["price"], "prev_close": q.get("prev_close"), "time": q["time"]}
+        b = got.get(S.engine.BENCH)
+        if b:
+            S.META["bench"], S.META["bench_prev"] = b["price"], b.get("prev_close")
+        for p in S.STATE["positions"]:
+            q = got.get(S.sym_of(p)) if S.is_open(p) else None
+            if q:
+                p["cur"], p["curDate"] = q["price"], str(q["time"])[:10]
+                p["peak"] = max(p.get("peak") or p["entry"], q["price"])
+                p["lo"] = min(p.get("lo") or p["entry"], q["price"])
+        S.META["updated"] = max(got.values(), key=lambda q: _ts(q["time"]))["time"]
+        S.save_state()
+    return len(got)
+
+
 def pea_call(method, path, body):
     S = pea()
     if method == "GET" and path == "/api/state":

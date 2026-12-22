@@ -15,6 +15,7 @@ const ready = (async () => {
   put("/app/phone_runtime.py", new Uint8Array(await (await fetch(new URL("./phone_runtime.py", import.meta.url))).arrayBuffer()));
   py.runPython("import sys; sys.path.insert(0, '/app')");
   R = py.pyimport("phone_runtime");
+  if (msg.cours) { try { R.apply_cours(JSON.stringify(msg.cours)); } catch (_) {} }   // cours relevés par le robot GitHub
   // ce qui a été fait sur l'iPhone et que le PC n'a pas encore repris : refait ici
   for (const op of msg.ops || []) {
     try { R.call("POST", op.path === "/pea/api/action" ? "/pea/api/action" : op.path, JSON.stringify(op.body), true); } catch (_) {}
@@ -25,6 +26,7 @@ const ready = (async () => {
 ready.then(() => {
   self.postMessage({ type: "ready" });
   self.onmessage = e => {
+    if (e.data.type === "cours") { try { R.apply_cours(JSON.stringify(e.data.data)); } catch (_) {} return; }
     const { id, method, url, body } = e.data;
     let out;
     try { out = JSON.parse(R.call(method, url, body == null ? null : (typeof body === "string" ? body : JSON.stringify(body)))); }
