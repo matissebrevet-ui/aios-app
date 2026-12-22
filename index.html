@@ -65,7 +65,19 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
       const f=await gh("contents/cours.json?ref="+c,{raw:true});if(!f.ok)return false;
       const v=await f.json();if(!v.quotes)return false;
       ls("aiosCours",v);ls("aiosCoursCommit",c);return true}catch(_){return false}}
-  async function sync(){let a=await syncMain();if(AUTH||OFF)return a;if(await syncCours())COURS_NEW=true;a=(await syncMacro())||a;return(await syncRevue())||a}
+  /* Nouvelle version d'AI OS déposée par Claude (branche « maj ») : utilisable ici sans attendre un PC. maj.json donne, pour chaque
+     fichier, l'empreinte de la version remplacée (« base ») : dès qu'un PC publie autre chose, c'est la version du PC qui compte. */
+  async function syncMaj(){
+    try{const r=await gh("git/ref/heads/maj");if(!r.ok)return false;
+      const c=(await r.json()).object.sha;if(c===ls("aiosMajCommit"))return false;
+      const f=await gh("contents/maj.json?ref="+c,{raw:true}),g=await gh("git/trees/"+c+"?recursive=1");if(!f.ok||!g.ok)return false;
+      const m=await f.json(),t={},out={};for(const e of (await g.json()).tree||[])if(e.type==="blob")t[e.path]=e.sha;
+      for(const [p,base] of Object.entries(m.files||{}))if(/^(code|app)\//.test(p)&&t[p])out[p]={sha:t[p],base};
+      await pool(Object.values(out),x=>blob(x.sha),6);
+      ls("aiosMaj",out);ls("aiosMajCommit",c);return true}catch(_){return false}}
+  function files(){const t={...(ls("aiosTree")||{})};
+    for(const [p,x] of Object.entries(ls("aiosMaj")||{}))if((t[p]||null)===(x.base||null))t[p]=x.sha;return t}
+  async function sync(){let a=await syncMain();if(AUTH||OFF)return a;if(await syncCours())COURS_NEW=true;a=(await syncMaj())||a;a=(await syncMacro())||a;return(await syncRevue())||a}
   async function syncMain(){   // true : nouvelles données
     let ref;try{ref=await gh("git/ref/heads/main")}catch(_){OFF=true;return false}
     if(ref.status===401||ref.status===403){AUTH=true;return false}
@@ -75,14 +87,14 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
     for(const e of t.tree||[])if(e.type==="blob")tree[e.path]=e.sha;
     await pool(Object.keys(tree).filter(p=>!p.startsWith("vues/")),p=>blob(tree[p]),6);
     ls("aiosTree",tree);ls("aiosCommit",c);
-    const keep=new Set(Object.values(tree).map(s=>bkey(s).url));for(const k of await BC.keys())if(!keep.has(k.url))BC.delete(k);
+    const keep=new Set([...Object.values(tree),...Object.values(ls("aiosMaj")||{}).map(x=>x.sha)].map(s=>bkey(s).url));for(const k of await BC.keys())if(!keep.has(k.url))BC.delete(k);
     return true}
   if(!ls("aiosTree"))msg("Première synchronisation de tes données…");
   await sync();
   if(AUTH)return msg("Le jeton GitHub est refusé ou expiré. Sur le PC : AI OS > Téléphone > Changer le jeton, puis recopie le lien.");
   if(!ls("aiosTree"))return msg("Pas encore de données : allume un PC avec AI OS ouvert (première publication en 1 minute), puis rouvre l'app.");
   const dec=new TextDecoder();
-  const txt=async p=>{const t=ls("aiosTree");try{return t&&t[p]?dec.decode(await blob(t[p])):null}catch(_){return null}};
+  const txt=async p=>{const t=files();try{return t&&t[p]?dec.decode(await blob(t[p])):null}catch(_){return null}};
   let E=JSON.parse(await txt("etat.json")||"{}");
   const html=await txt("app/index.html");
   if(!html)return msg("L'interface n'est pas encore publiée : allume un PC avec AI OS ouvert.");
@@ -93,8 +105,10 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
   const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
   const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)).replace(/-/g,"").slice(0,16);
   let SENDING=false;
+  /* Partie encore inconnue du PC (installée ici d'abord) : ses actions restent sur l'iPhone, sinon le PC les effacerait sans les faire. */
+  const known=o=>{const m=/^\/api\/action\/(\w+)$/.exec(o.path);return !m||(E.tiles||[]).some(t=>t.id===m[1])};
   async function sendOps(){if(SENDING)return;SENDING=true;
-    try{for(const o of OPS.filter(o=>!o.sent)){
+    try{for(const o of OPS.filter(o=>!o.sent&&known(o))){
       const item={id:o.id,path:o.path,body:o.body,date:o.date,at:o.at};
       const content=btoa(unescape(encodeURIComponent(JSON.stringify(item))));
       let ok=false;for(let i=0;i<4&&!ok;i++){try{const r=await gh("contents/inbox/"+o.at.replace(/[^0-9]/g,"").slice(0,17)+"-"+o.id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:"iPhone",content,branch:"inbox"})});
@@ -106,12 +120,12 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
   /* ---------- moteur Python local ---------- */
   const ENG={w:null,ready:false,q:new Map(),n:0,wait:[],since:null,err:null};
   async function startEngine(){
-    const tree=ls("aiosTree"),files={};
-    await pool(Object.keys(tree).filter(p=>/^(code|donnees|pea)\//.test(p)),async p=>{files[p]=await blob(tree[p])},6);
+    const tree=files(),F={};
+    await pool(Object.keys(tree).filter(p=>/^(code|donnees|pea)\//.test(p)),async p=>{F[p]=await blob(tree[p])},6);
     const MP="donnees/SuiviPEA/macro.json",mc=ls("aiosMacro");
-    if(mc){let cur=null;try{cur=JSON.parse(dec.decode(files[MP]))}catch(_){}if(stamp(mc)>stamp(cur))files[MP]=new TextEncoder().encode(JSON.stringify(mc))}
+    if(mc){let cur=null;try{cur=JSON.parse(dec.decode(F[MP]))}catch(_){}if(stamp(mc)>stamp(cur))F[MP]=new TextEncoder().encode(JSON.stringify(mc))}
     const RP="donnees/SuiviPEA/revue.json",rv=ls("aiosRevue");
-    if(rv){let cur=null;try{cur=JSON.parse(dec.decode(files[RP]))}catch(_){}if(rstamp(rv)>rstamp(cur))files[RP]=new TextEncoder().encode(JSON.stringify(rv))}
+    if(rv){let cur=null;try{cur=JSON.parse(dec.decode(F[RP]))}catch(_){}if(rstamp(rv)>rstamp(cur))F[RP]=new TextEncoder().encode(JSON.stringify(rv))}
     const w=new Worker("worker.mjs",{type:"module"}),since=[];ENG.since=since;
     w.onmessage=async e=>{const d=e.data;
       if(d.type==="ready"){const old=ENG.w;ENG.w=w;
@@ -120,7 +134,7 @@ p{color:#8FA6B4}.ring{width:46px;height:46px;border-radius:50%;border:2px solid 
       else if(d.type==="res"){const f=ENG.q.get(d.id);ENG.q.delete(d.id);f&&f(d.out)}
       else if(d.type==="error"){ENG.err=d.msg;console.error("Moteur AI OS :",d.msg);banner()}};
     COURS_NEW=false;
-    w.postMessage({type:"init",files,cours:ls("aiosCours"),ops:OPS.map(o=>({path:o.path,body:o.body}))})}
+    w.postMessage({type:"init",files:F,cours:ls("aiosCours"),ops:OPS.map(o=>({path:o.path,body:o.body}))})}
   const engCall=(method,url,body)=>new Promise(res=>{const id=++ENG.n;ENG.q.set(id,res);ENG.w.postMessage({id,method,url,body})});
   async function bundle(id){const t=await txt("vues/"+id+".json");try{return JSON.parse(t||"{}")}catch(_){return{}}}
   async function fallback(method,url){const p=url.split("?")[0];   // en attendant le moteur (quelques secondes) : ce que le PC a calculé
