@@ -24,7 +24,7 @@ threading.Thread.start = lambda self: None          # pas de fils d'exécution d
 threading.Timer.start = lambda self: None
 
 BLOCK = {"cours": {"start", "pause", "resume_rec", "stop", "key", "resume", "retranscribe", "folder"},
-         "brain": {"folder", "inbox"}, "pea": {"macro_now", "macro_key"}}
+         "brain": {"folder", "inbox"}, "pea": {"macro_now", "macro_key"}, "clips": {"folder", "lot"}}
 LOCAL_ONLY = {"brain": {"search", "clear", "graph"}}
 PEA_BASE = "http://127.0.0.1:8765"
 _PEA = {}
